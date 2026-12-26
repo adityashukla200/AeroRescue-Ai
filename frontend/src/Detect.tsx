@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { UploadCloud, ScanLine, Download, Save } from "lucide-react";
+import {
+  UploadCloud,
+  ScanLine,
+  Download,
+  Save,
+  Play,
+  Pause,
+  StepBack,
+  StepForward,
+} from "lucide-react";
 import {
   Button,
   Coord,
@@ -15,15 +24,117 @@ import {
   type RecordRow,
 } from "./core";
 import { History, type Ops } from "./Operations";
-type Result = RecordRow & { annotated: string; following_frames: string[] };
+type Result = RecordRow & {
+  annotated: string;
+  following_frames: string[];
+  original_frames?: string[];
+  fps?: number | null;
+};
+
+function Playback({
+  result,
+  index,
+  setIndex,
+  playing,
+  setPlaying,
+}: {
+  result: Result;
+  index: number;
+  setIndex: React.Dispatch<React.SetStateAction<number>>;
+  playing: boolean;
+  setPlaying: (play: boolean) => void;
+}) {
+  const [rate, setRate] = useState(1);
+  const count = result.frames;
+  const fps = result.fps || 5;
+  useEffect(() => {
+    if (!playing || count < 2) return;
+    const id = window.setInterval(
+      () => setIndex((i) => (i + 1) % count),
+      1000 / (fps * rate),
+    );
+    return () => window.clearInterval(id);
+  }, [count, fps, playing, rate, setIndex]);
+  function seek(frame: number) {
+    setPlaying(false);
+    setIndex(frame);
+  }
+  const n = result.boxes.filter((b) => b.frame === index).length;
+  return (
+    <div className="playback">
+      <div className="between">
+        <span>
+          Frame {index + 1} / {count}
+        </span>
+        <b>
+          {n} {n === 1 ? "detection" : "detections"} in frame
+        </b>
+      </div>
+      <input
+        type="range"
+        aria-label="Video timeline"
+        min={0}
+        max={count - 1}
+        value={index}
+        disabled={count < 2}
+        onChange={(e) => seek(Number(e.target.value))}
+      />
+      <div className="between">
+        <div className="actions">
+          <button
+            disabled={index === 0}
+            aria-label="Previous frame"
+            onClick={() => seek(index - 1)}
+          >
+            <StepBack size={18} />
+          </button>
+          <Button disabled={count < 2} onClick={() => setPlaying(!playing)}>
+            {playing ? (
+              <>
+                <Pause />
+                Pause
+              </>
+            ) : (
+              <>
+                <Play />
+                Play
+              </>
+            )}
+          </Button>
+          <button
+            disabled={index === count - 1}
+            aria-label="Next frame"
+            onClick={() => seek(index + 1)}
+          >
+            <StepForward size={18} />
+          </button>
+        </div>
+        <select
+          aria-label="Playback speed"
+          value={rate}
+          onChange={(e) => setRate(Number(e.target.value))}
+        >
+          {[0.25, 0.5, 1, 2].map((speed) => (
+            <option value={speed} key={speed}>
+              {speed}×
+            </option>
+          ))}
+        </select>
+      </div>
+    </div>
+  );
+}
 function Scores({
   record,
   onFrame,
+  activeFrame,
 }: {
   record: RecordRow;
   onFrame?: (index: number) => void;
+  activeFrame?: number;
 }) {
-  const [frame, setFrame] = useState(0);
+  const [selected, setFrame] = useState(0);
+  const frame = activeFrame ?? selected;
   const current = record.boxes.filter((b) => b.frame === frame);
   return (
     <div className="scores">
@@ -165,6 +276,7 @@ export default function Detect({
     );
   const input = useRef<HTMLInputElement>(null);
   const [index, setIndex] = useState(0),
+    [playing, setPlaying] = useState(false),
     [unsupported, setUnsupported] = useState(false);
   const annotation = index
     ? result?.following_frames?.[index - 1]
@@ -179,6 +291,7 @@ export default function Detect({
     if (!f || busy) return;
     setErr("");
     setResult(undefined);
+    setPlaying(false);
     setFile(undefined);
     const video = f.type === "video/mp4";
     if (!video && !["image/png", "image/jpeg", "image/webp"].includes(f.type))
@@ -191,6 +304,7 @@ export default function Detect({
   async function detect() {
     if (!file) return;
     setBusy(true);
+    setPlaying(false);
     setIndex(0);
     setSaved(false);
     setErr("");
@@ -198,15 +312,19 @@ export default function Detect({
     const form = new FormData();
     form.append("file", file);
     try {
-      setResult(
-        await api(
-          "/detect/" +
-            (file.type === "video/mp4" ? "video" : "image") +
-            "?threshold=" +
-            threshold,
-          "POST",
-          form,
-        ),
+      const response: Result = await api(
+        "/detect/" +
+          (file.type === "video/mp4" ? "video" : "image") +
+          "?threshold=" +
+          threshold,
+        "POST",
+        form,
+      );
+      setResult(response);
+      setPlaying(
+        response.kind === "video" &&
+          response.frames > 1 &&
+          !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       );
     } catch (e) {
       setErr(message(e));
@@ -246,18 +364,25 @@ export default function Detect({
             JPEG, PNG or WebP ≤ 8 MiB / 8 MP · MP4 ≤ 20 MiB / 120 frames / 1080p
           </small>
         </button>
-        {file && (
+        {file && url && (
           <div className={result ? "pair" : "preview"}>
             <figure>
               <figcaption>Original</figcaption>
               {file.type.startsWith("video") ? (
-                unsupported ? (
+                result?.original_frames?.[index] ? (
+                  <img
+                    src={result.original_frames[index]}
+                    alt="Original video frame"
+                  />
+                ) : unsupported ? (
                   <p className="empty">
-                    This browser cannot play the original codec. Run detection
-                    to inspect decoded frames.
+                    {busy
+                      ? "Decoding frames…"
+                      : "Select Run detection to enable playback for this video format."}
                   </p>
                 ) : (
                   <video
+                    key={url}
                     src={url}
                     controls
                     playsInline
@@ -279,6 +404,15 @@ export default function Detect({
             )}
           </div>
         )}
+        {result?.kind === "video" && (
+          <Playback
+            result={result}
+            index={index}
+            setIndex={setIndex}
+            playing={playing}
+            setPlaying={setPlaying}
+          />
+        )}
         <div className="pair items-end">
           <Threshold value={threshold} set={setThreshold} />
           <Button disabled={busy || !file} onClick={detect}>
@@ -289,7 +423,14 @@ export default function Detect({
         {err && <p role="alert">{err}</p>}
         {result && (
           <>
-            <Scores record={result} onFrame={setIndex} />
+            <Scores
+              record={result}
+              activeFrame={index}
+              onFrame={(i) => {
+                setPlaying(false);
+                setIndex(i);
+              }}
+            />
             <div className="actions">
               <Button variant="outline" asChild>
                 <a

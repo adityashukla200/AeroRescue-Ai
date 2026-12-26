@@ -103,6 +103,13 @@ try {
   await mobile("video-mobile");
   await page.getByLabel("Inspect frame").selectOption("3");
   await visible("Annotated · frame 4");
+  const timeline = page.getByLabel("Video timeline");
+  assert.equal(await timeline.inputValue(), "3");
+  await page.getByAltText("Original video frame").waitFor();
+  await page.getByRole("button",{name:"Play", exact:true}).click();
+  await page.waitForFunction(() => document.querySelector('[aria-label="Video timeline"]').value !== "3");
+  await page.getByRole("button",{name:"Pause",exact:true}).click();
+  await page.getByLabel("Inspect frame").selectOption("3");
   assert(
     await page
       .getByAltText("Annotated thermal scan")

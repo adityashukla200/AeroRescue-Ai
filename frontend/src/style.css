@@ -682,6 +682,36 @@ figure video {
   height: clamp(180px, 28vw, 390px);
   object-fit: contain;
 }
+.playback {
+  background: var(--bg);
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.playback b {
+  color: var(--link);
+}
+.playback input[type="range"] {
+  padding: 12px 0;
+}
+.playback button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.playback .btn {
+  min-width: 98px;
+  min-height: 38px;
+}
+.playback select {
+  padding: 6px;
+  font-size: 14px;
+}
+.playback .actions {
+  gap: 10px;
+  flex-wrap: nowrap;
+}
 .scores .stats {
   grid-template-columns: repeat(3, 1fr);
   margin: 12px 0;
