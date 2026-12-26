@@ -2,6 +2,36 @@
 
 from fastapi.testclient import TestClient
 from main import app, auth
+import cv2
+import numpy as np
+
+
+def test_playback(tmp_path):
+    path = tmp_path / "short.mp4"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 5, (80, 64))
+    try:
+        for value in (10, 90, 180):
+            writer.write(np.full((64, 80, 3), value, dtype=np.uint8))
+    finally:
+        writer.release()
+    with TestClient(app) as client:
+        app.dependency_overrides[auth] = lambda: {}
+        try:
+            response = client.post(
+                "/detect/video", files={"file": ("short.mp4", path.read_bytes())}
+            )
+            assert response.status_code == 200
+            result = response.json()
+            assert result["fps"] == 5
+            assert result["frames"] == len(result["original_frames"]) == 3
+            assert len(result["following_frames"]) == 2
+            assert len(set(result["original_frames"])) == 3
+            assert all(
+                src.startswith("data:image/jpeg;base64,")
+                for src in result["original_frames"]
+            )
+        finally:
+            app.dependency_overrides.clear()
 
 
 def test_contract():

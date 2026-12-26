@@ -97,7 +97,7 @@ class Detector:
 
     def run(self, frames, threshold, video=False):
         tracker = ClipTracker() if video else None
-        boxes, previews = [], []
+        boxes, previews, originals = [], [], []
         total = 0
         for n, frame in enumerate(frames):
             start = time.perf_counter()
@@ -105,6 +105,7 @@ class Detector:
             total += time.perf_counter() - start
             if tracker:
                 tracker.update(n, found)
+                originals.append(encode(frame, [], compact=True))
             for box in found:
                 boxes.append(dict(frame=n, **box))
             previews.append(encode(frame, found, compact=bool(n)))
@@ -118,6 +119,7 @@ class Detector:
             threshold=threshold,
             annotated=previews[0],
             following_frames=previews[1:],
+            original_frames=originals,
         )
 
 
@@ -169,7 +171,7 @@ def still(file):
         )
 
 
-def clip(file):
+def clip(file, metadata):
     if file.read(12)[4:8] != b"ftyp":
         raise ValueError("Expected MP4")
     file.seek(0)
@@ -190,6 +192,8 @@ def clip(file):
                 or cap.get(cv2.CAP_PROP_FRAME_COUNT) > MAX_FRAMES
             ):
                 raise ValueError("Unsupported resolution or duration")
+            fps = cap.get(cv2.CAP_PROP_FPS)
+            metadata["fps"] = fps if 0 < fps <= 240 else None
             for i in range(MAX_FRAMES + 1):
                 ok, frame = cap.read()
                 if not ok:

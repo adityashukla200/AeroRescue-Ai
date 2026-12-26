@@ -32,7 +32,7 @@ bearer = HTTPBearer(auto_error=False)
 
 @asynccontextmanager
 async def lifespan(app):
-    app.state.detector = Detector(os.getenv("MODEL_PATH", "best.onnx"))
+    app.state.detector = Detector(base / os.getenv("MODEL_PATH", "best.onnx"))
     app.state.lock = asyncio.Lock()
     log.info("Thermal person detector ready on CPU")
     async with httpx.AsyncClient(
@@ -113,8 +113,11 @@ def model_info():
 
 def infer(file, threshold, is_video):
     try:
-        with closing((clip if is_video else still)(file)) as frames:
-            return app.state.detector.run(frames, threshold, video=is_video)
+        metadata = {}
+        with closing(clip(file, metadata) if is_video else still(file)) as frames:
+            result = app.state.detector.run(frames, threshold, video=is_video)
+            result.update(metadata)
+            return result
     except (ValueError, OSError, cv2.error, Image.DecompressionBombError, SyntaxError):
         raise HTTPException(
             422,
