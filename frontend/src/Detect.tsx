@@ -11,6 +11,8 @@ import {
 } from "lucide-react";
 import {
   Button,
+  base,
+  type Box,
   Coord,
   coordinates,
   Modal,
@@ -24,12 +26,103 @@ import {
   type RecordRow,
 } from "./core";
 import { History, type Ops } from "./Operations";
-type Result = RecordRow & {
+type Result = Pick<
+  RecordRow,
+  | "filename"
+  | "frames"
+  | "elapsed_ms"
+  | "threshold"
+  | "kind"
+  | "boxes"
+  | "count"
+> & {
   annotated: string;
   following_frames: string[];
   original_frames?: string[];
   fps?: number | null;
 };
+
+type LiveFrame = {
+  index: number;
+  total_frames: number | null;
+  fps: number | null;
+  original: string;
+  annotated: string;
+  boxes: Box[];
+  elapsed_ms: number;
+  estimated_tracks: number;
+};
+async function scanVideo(
+  form: FormData,
+  file: File,
+  threshold: number,
+  signal: AbortSignal,
+  show: (frame: LiveFrame) => void,
+): Promise<Result> {
+  const { data } = await db.auth.getSession();
+  if (!data.session) throw Error("Please sign in again.");
+  const response = await fetch(
+    base + "/detect/video?stream=true&threshold=" + threshold,
+    {
+      method: "POST",
+      body: form,
+      signal,
+      headers: { Authorization: "Bearer " + data.session.access_token },
+    },
+  );
+  if (!response.ok || !response.body) {
+    const body = await response.json().catch(() => null);
+    throw Error(
+      typeof body?.detail === "string"
+        ? body.detail
+        : "Video processing unavailable. Try again.",
+    );
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  const frames: LiveFrame[] = [];
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += chunk.value;
+      const lines = buffer.split("\n");
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const row = JSON.parse(line);
+        if (row.error) throw Error(row.error);
+        if (row.done) {
+          if (!frames.length || frames.length !== row.frames)
+            throw Error("Missing video frames. Please retry.");
+          const boxes = frames.flatMap((f) => f.boxes);
+          return {
+            filename: file.name.slice(0, 255),
+            kind: "video",
+            frames: frames.length,
+            threshold,
+            count: boxes.length,
+            boxes,
+            elapsed_ms: frames[frames.length - 1].elapsed_ms,
+            fps: frames[0].fps,
+            original_frames: frames.map((f) => f.original),
+            annotated: frames[0].annotated,
+            following_frames: frames.slice(1).map((f) => f.annotated),
+          };
+        }
+        if (row.index !== frames.length)
+          throw Error("Frame sequence interrupted. Please retry.");
+        frames.push(row);
+        show(row);
+        // Let the browser paint each result even if several arrived in one packet.
+        await new Promise((resolve) => setTimeout(resolve, 40));
+      }
+    }
+    throw Error("Video stream interrupted. Please retry.");
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
 
 function Playback({
   result,
@@ -129,7 +222,10 @@ function Scores({
   onFrame,
   activeFrame,
 }: {
-  record: RecordRow;
+  record: Pick<
+    RecordRow,
+    "frames" | "elapsed_ms" | "threshold" | "kind" | "boxes" | "count"
+  >;
   onFrame?: (index: number) => void;
   activeFrame?: number;
 }) {
@@ -275,6 +371,9 @@ export default function Detect({
       ops.data.profiles[0]?.threshold ?? 0.25,
     );
   const input = useRef<HTMLInputElement>(null);
+  const [live, setLive] = useState<LiveFrame>();
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
   const [index, setIndex] = useState(0),
     [playing, setPlaying] = useState(false),
     [unsupported, setUnsupported] = useState(false);
@@ -312,14 +411,18 @@ export default function Detect({
     const form = new FormData();
     form.append("file", file);
     try {
-      const response: Result = await api(
-        "/detect/" +
-          (file.type === "video/mp4" ? "video" : "image") +
-          "?threshold=" +
-          threshold,
-        "POST",
-        form,
-      );
+      const controller = new AbortController();
+      request.current = controller;
+      const response: Result =
+        file.type === "video/mp4"
+          ? await scanVideo(
+              form,
+              file,
+              threshold,
+              AbortSignal.any([controller.signal, AbortSignal.timeout(210000)]),
+              setLive,
+            )
+          : await api("/detect/image?threshold=" + threshold, "POST", form);
       setResult(response);
       setPlaying(
         response.kind === "video" &&
@@ -327,8 +430,10 @@ export default function Detect({
           !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       );
     } catch (e) {
-      setErr(message(e));
+      if (!request.current?.signal.aborted) setErr(message(e));
     } finally {
+      request.current = null;
+      setLive(undefined);
       setBusy(false);
     }
   }
@@ -364,7 +469,52 @@ export default function Detect({
             JPEG, PNG or WebP ≤ 8 MiB / 8 MP · MP4 ≤ 20 MiB / 120 frames / 1080p
           </small>
         </button>
-        {file && url && (
+        {live && (
+          <>
+            <div className="playback stack" data-testid="live-scan">
+              <div className="between">
+                <b>
+                  Analyzing frame {live.index + 1}
+                  {live.total_frames ? " / " + live.total_frames : ""}
+                </b>
+                <span>{live.estimated_tracks} estimated tracks</span>
+              </div>
+              <progress
+                aria-label="Frames analyzed"
+                style={{ width: "100%", accentColor: "var(--accent)" }}
+                max={live.total_frames || 120}
+                value={live.index + 1}
+              />
+              <h2>
+                {live.boxes.length}{" "}
+                {live.boxes.length === 1
+                  ? "person detected"
+                  : "people detected"}{" "}
+                in this frame
+              </h2>
+            </div>
+            <div className="pair">
+              <figure>
+                <figcaption>Original · frame {live.index + 1}</figcaption>
+                <img alt="Current source frame" src={live.original} />
+              </figure>
+              <figure>
+                <figcaption>AI detection · frame {live.index + 1}</figcaption>
+                <img alt="Current person detections" src={live.annotated} />
+              </figure>
+            </div>
+            {live.boxes.length > 0 && (
+              <div className="actions">
+                {live.boxes.map((b) => (
+                  <span className="badge" key={b.track_id}>
+                    T{b.track_id} · {pct(b.confidence)}
+                  </span>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        {!live && file && url && (
           <div className={result ? "pair" : "preview"}>
             <figure>
               <figcaption>Original</figcaption>
@@ -415,10 +565,16 @@ export default function Detect({
         )}
         <div className="pair items-end">
           <Threshold value={threshold} set={setThreshold} />
-          <Button disabled={busy || !file} onClick={detect}>
-            <ScanLine />
-            {busy ? "Analyzing…" : "Run detection"}
-          </Button>
+          {busy && file?.type === "video/mp4" ? (
+            <Button variant="outline" onClick={() => request.current?.abort()}>
+              Stop analysis
+            </Button>
+          ) : (
+            <Button disabled={busy || !file} onClick={detect}>
+              <ScanLine />
+              {busy ? "Analyzing…" : "Run detection"}
+            </Button>
+          )}
         </div>
         {err && <p role="alert">{err}</p>}
         {result && (

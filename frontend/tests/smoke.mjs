@@ -98,6 +98,7 @@ try {
   await visible("Review updated");
   await page.locator("input[type=file]").setInputFiles(QA_VIDEO);
   await click("Run detection");
+  await page.getByTestId("live-scan").waitFor();
   await page.getByText("5 frames analyzed.", { exact: false }).waitFor();
   await page.getByText(/Estimated tracks · [0-9]+/).waitFor();
   await mobile("video-mobile");

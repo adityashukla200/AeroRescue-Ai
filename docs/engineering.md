@@ -32,6 +32,8 @@ Get-FileHash ..\private\best.onnx -Algorithm SHA256
 
 ### Video semantics
 
+The console requests `POST /detect/video?stream=true` to receive newline-delimited JSON. Each record has a zero-based index, original and annotated JPEG, per-frame boxes and cumulative track count. The UI updates as results arrive after upload. CPU throughput controls analysis speed. A final done record with matching frame count enables playback and saving. A missing frame, error or interrupted response prevents saving a partial result. Omit the stream parameter for the aggregate JSON response.
+
 Each submitted MP4 starts a new tracker. Detections are associated greedily by descending bounding-box IoU divided by frame gap, requiring IoU ≥ 0.30. A track survives up to two missed frames. Every unmatched box starts a new ID. No boxes are invented for missed frames. A repeated-frame MP4 tests continuity under compression only. No tracking accuracy benchmark was performed. Camera motion, occlusion and crossing paths can split or merge tracks. An estimated track count cannot establish the number of distinct people.
 
 ## Database
