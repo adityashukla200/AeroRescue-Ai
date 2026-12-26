@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+node_modules/
+*.pt
+*.onnx
+*.zip
+.env*
+!.env.example
+
+supabase/.temp/
