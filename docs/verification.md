@@ -14,6 +14,10 @@ Tested application revision `2b98a13` on the Render static site and Singapore fr
 | Tests | Three pytest cases passed with the optional deployed API test enabled. The suite covers invalid media, oversized files, invalid thresholds, unauthenticated calls, tracking continuity and two-user CRUD |
 | Cleanup | QA sessions were revoked, temporary users deleted and private model storage checked after cleanup |
 
+## Classroom registration follow-up
+
+After turning off email confirmation, a Chrome test on the deployed site registered a disposable `@example.com` address, reached the dashboard immediately, reloaded, signed out and signed in again with the same credentials. Supabase recorded no confirmation email. The test account was removed. The mailer limitation below applies to the original verification-enabled setup and to email recovery.
+
 ## Outstanding checks
 
 The default mailer rejected the reserved example address used for registration. Confirmation and recovery email delivery were not verified. Login tests used two provisioned test accounts. Production site and redirect URLs were saved in Supabase. Real moving-drone tracking accuracy, concurrent load, other browser engines, all permutations of six mission forms, and real rescue operations were not validated.

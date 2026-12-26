@@ -8,7 +8,7 @@ AeroRescue AI is an AI-powered aerial search and rescue platform that leverages 
 
 ## Walkthrough
 
-1. Create an account with an authorized email, follow the confirmation link and sign in. Password recovery also uses email. Supabase’s [built-in mail service](https://supabase.com/docs/guides/auth/auth-smtp) restricts recipients to project team members. Configure custom SMTP for external users.
+1. For the classroom demo, choose **Get started**, enter a unique address such as `rescue-demo-42@example.com` and choose a password of at least eight characters. Registration opens the dashboard immediately. Use the same address and password to sign in again. Email ownership is unverified, so use only fictional data. A dummy inbox cannot receive password resets.
 2. Create a mission with a search area, priority and operational context. Choose Flood, Earthquake, Forest Fire, Landslide, Avalanche or Missing Person. The mode changes planning fields. All six use one thermal person detector.
 3. Add a team and assign it on the mission page. Availability is entered by the operator and remains independent of assignments. Completing a mission preserves its assignment history.
 4. Choose **Analyze footage**, supply a short MP4 or thermal still and adjust confidence. Compare annotations to the source, inspect video frames and download the selected annotated JPEG.
