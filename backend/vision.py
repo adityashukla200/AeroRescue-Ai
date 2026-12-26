@@ -70,9 +70,7 @@ class Detector:
             total += time.perf_counter() - start
             for box in found:
                 boxes.append(dict(frame=n, **box))
-            # Only a single preview is returned. Video navigation draws from box metadata.
-            if not previews:
-                previews.append(encode(frame, found))
+            previews.append(encode(frame, found, compact=bool(n)))
         if not previews:
             raise ValueError("No decodable frames")
         return dict(
@@ -81,10 +79,11 @@ class Detector:
             elapsed_ms=round(total * 1000, 2),
             threshold=threshold,
             annotated=previews[0],
+            following_frames=previews[1:],
         )
 
 
-def encode(frame, boxes):
+def encode(frame, boxes, compact=False):
     im = frame.copy()
     for box in boxes:
         a, b, c, d = map(round, box["xyxy"])
@@ -102,9 +101,21 @@ def encode(frame, boxes):
             1,
             cv2.LINE_AA,
         )
+    if compact:
+        h, w = im.shape[:2]
+        scale = min(1, 480 / max(w, h))
+        im = cv2.resize(
+            im,
+            (max(1, round(w * scale)), max(1, round(h * scale))),
+            interpolation=cv2.INTER_AREA,
+        )
     return (
         "data:image/jpeg;base64,"
-        + base64.b64encode(cv2.imencode(".jpg", im)[1]).decode()
+        + base64.b64encode(
+            cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 74 if compact else 95])[
+                1
+            ]
+        ).decode()
     )
 
 
