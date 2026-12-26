@@ -9,7 +9,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "engines": {"node": ">=22.12"},
   "type": "module",
   "dependencies": {
     "@fontsource-variable/inter": "6.0.0",

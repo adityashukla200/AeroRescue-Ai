@@ -114,7 +114,7 @@ def model_info():
 def infer(file, threshold, is_video):
     try:
         with closing((clip if is_video else still)(file)) as frames:
-            return app.state.detector.run(frames, threshold)
+            return app.state.detector.run(frames, threshold, video=is_video)
     except (ValueError, OSError, cv2.error, Image.DecompressionBombError, SyntaxError):
         raise HTTPException(
             422,
@@ -152,7 +152,7 @@ async def image(file: UploadFile, threshold: float = Query(0.25, ge=0.05, le=0.9
 
 @app.post("/detect/video", dependencies=[Depends(auth)])
 async def video(file: UploadFile, threshold: float = Query(0.25, ge=0.05, le=0.95)):
-    """MP4 up to 20 MiB, 120 frames. Zero-based frame numbers. No identity tracking."""
+    """MP4 up to 20 MiB, 120 frames. Zero-based frames. Track IDs estimate continuity within a clip only."""
     return await process(file, threshold, True)
 
 

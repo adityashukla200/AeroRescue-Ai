@@ -18,6 +18,7 @@ import {
   fmt,
   modes,
   statuses,
+  tracks,
   type Database,
   type Model,
 } from "./core";
@@ -126,6 +127,7 @@ async function exportReport(data: Database, format: string, model?: Model) {
     "UTC",
     "Frames",
     "Boxes",
+    "Est. tracks",
     "Review",
     "Time ms",
   ];
@@ -139,6 +141,7 @@ async function exportReport(data: Database, format: string, model?: Model) {
       d?.created_at ?? m.created_at,
       String(d?.frames ?? 0),
       String(d?.count ?? 0),
+      d?.kind === "video" ? String(tracks(d.boxes) ?? "-") : "-",
       d?.review ?? "-",
       String(d?.elapsed_ms ?? 0),
     ]);

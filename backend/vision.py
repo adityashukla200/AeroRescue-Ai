@@ -17,6 +17,40 @@ MAX_FRAMES = 120
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
 
+def overlap(a, b):
+    x = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    y = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - x * y
+    return x * y / max(union, 1e-9)
+
+
+class ClipTracker:
+    """One-to-one overlap matching with a two-frame tolerance for misses."""
+
+    def __init__(self):
+        self.active = {}
+        self.created = 0
+
+    def update(self, n, boxes):
+        self.active = {k: v for k, v in self.active.items() if n - v[0] <= 3}
+        candidates = []
+        for i, box in enumerate(boxes):
+            for track, (last, prior) in self.active.items():
+                iou = overlap(box["xyxy"], prior)
+                if iou >= 0.3:
+                    candidates.append((iou / (n - last), track, i))
+        used = set()
+        for _, track, i in sorted(candidates, reverse=True):
+            if track not in used and "track_id" not in boxes[i]:
+                boxes[i]["track_id"] = track
+                used.add(track)
+        for box in boxes:
+            if "track_id" not in box:
+                self.created += 1
+                box["track_id"] = self.created
+            self.active[box["track_id"]] = (n, box["xyxy"])
+
+
 class Detector:
     def __init__(self, path):
         if (
@@ -61,13 +95,16 @@ class Detector:
             found.append(dict(xyxy=xyxy.tolist(), confidence=float(raw[i, 4])))
         return found
 
-    def run(self, frames, threshold):
+    def run(self, frames, threshold, video=False):
+        tracker = ClipTracker() if video else None
         boxes, previews = [], []
         total = 0
         for n, frame in enumerate(frames):
             start = time.perf_counter()
             found = self.predict(frame, threshold)
             total += time.perf_counter() - start
+            if tracker:
+                tracker.update(n, found)
             for box in found:
                 boxes.append(dict(frame=n, **box))
             previews.append(encode(frame, found, compact=bool(n)))
@@ -75,6 +112,7 @@ class Detector:
             raise ValueError("No decodable frames")
         return dict(
             boxes=boxes,
+            estimated_tracks=tracker.created if tracker else None,
             frames=n + 1,
             elapsed_ms=round(total * 1000, 2),
             threshold=threshold,
@@ -88,13 +126,16 @@ def encode(frame, boxes, compact=False):
     for box in boxes:
         a, b, c, d = map(round, box["xyxy"])
         cv2.rectangle(im, (a, b), (c, d), (30, 115, 255), 2)
-        label = f"Person {box['confidence']:.0%}"
-        y = max(18, b)
-        cv2.rectangle(im, (a, y - 18), (a + 95, y), (30, 115, 255), -1)
+        prefix = f"T{box['track_id']}" if "track_id" in box else "Person"
+        label = f"{prefix} {box['confidence']:.0%}"
+        width = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.46, 1)[0][0] + 6
+        x = max(0, min(a, im.shape[1] - width))
+        y = min(im.shape[0] - 1, b if b >= 18 else d + 18)
+        cv2.rectangle(im, (x, y - 18), (x + width, y), (30, 115, 255), -1)
         cv2.putText(
             im,
             label,
-            (a + 3, y - 4),
+            (x + 3, y - 4),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.46,
             (10, 18, 26),

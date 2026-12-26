@@ -10,6 +10,7 @@ import {
   db,
   check,
   pct,
+  tracks,
   message,
   type RecordRow,
 } from "./core";
@@ -45,8 +46,12 @@ function Scores({
       {record.kind === "video" && (
         <>
           <p>
-            {record.frames} frames analyzed. Counts include repeated
-            appearances. Unique individuals are not tracked.
+            {record.frames} frames analyzed. Frame detections include repeat
+            appearances.
+            <br />
+            <b>Estimated tracks · {tracks(record.boxes) ?? "Unavailable"}</b> ·
+            IDs are local to this clip. A track can split or merge, so the
+            number of unique people is unknown.
           </p>
           <label>
             Inspect frame
@@ -73,7 +78,9 @@ function Scores({
         <div className="boxList">
           {current.map((b, i) => (
             <div className="row" key={i}>
-              <span>Person {i + 1}</span>
+              <span>
+                {b.track_id ? "Track " + b.track_id : "Person " + (i + 1)}
+              </span>
               <small className="grow">
                 {b.xyxy.map(Math.round).join(", ")} px
               </small>

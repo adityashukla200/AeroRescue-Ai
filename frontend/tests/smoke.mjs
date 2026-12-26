@@ -83,6 +83,12 @@ try {
   await click("Run detection");
   await visible("Download annotated image");
   await shot("analysis");
+  const annotated = page.waitForEvent("download");
+  await click("Download annotated image");
+  assert.equal(
+    readFileSync(await (await annotated).path()).readUInt16BE(0),
+    0xffd8,
+  );
   await click("Save to mission");
   await visible("Saved");
   console.log("saved image");
@@ -93,6 +99,7 @@ try {
   await page.locator("input[type=file]").setInputFiles(QA_VIDEO);
   await click("Run detection");
   await page.getByText("5 frames analyzed.", { exact: false }).waitFor();
+  await page.getByText(/Estimated tracks · [0-9]+/).waitFor();
   await mobile("video-mobile");
   await page.getByLabel("Inspect frame").selectOption("3");
   await visible("Annotated · frame 4");
@@ -101,8 +108,29 @@ try {
       .getByAltText("Annotated thermal scan")
       .evaluate((img) => img.naturalWidth > 0),
   );
+  await click("Save to mission");
+  await visible("Saved");
   await click("Rescue map");
   await page.locator(".leaflet-container").waitFor();
+  await page.getByLabel("Disaster filter").selectOption("Avalanche");
+  await page
+    .getByText("No coordinates in this view.", { exact: false })
+    .waitFor();
+  await page.getByLabel("Disaster filter").selectOption("Flood");
+  await page.locator(".leaflet-interactive").first().waitFor();
+  await click("Missions");
+  await page.locator("button.row").filter({ hasText: name }).first().click();
+  await click("Edit mission");
+  await page.locator("[name=priority]").selectOption("Critical");
+  await click("Save mission");
+  await visible("Mission saved");
+  await click("Complete mission");
+  await visible("Mission completed");
+  await click("Rescue teams");
+  await click("Edit");
+  await fill("specialty", "QA ground search");
+  await click("Save team");
+  await visible("Team saved");
   await click("Command center");
   await visible("Total missions");
   await page.waitForTimeout(1200);

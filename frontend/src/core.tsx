@@ -83,7 +83,16 @@ export type Team = {
   status: string;
   size: number;
 };
-export type Box = { frame: number; xyxy: number[]; confidence: number };
+export type Box = {
+  frame: number;
+  xyxy: number[];
+  confidence: number;
+  track_id?: number;
+};
+export const tracks = (boxes: Box[]) =>
+  boxes.every((b) => b.track_id !== undefined)
+    ? new Set(boxes.map((b) => b.track_id)).size
+    : null;
 export type RecordRow = {
   id: string;
   filename: string;

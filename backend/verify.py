@@ -1,6 +1,6 @@
 """Run in a separate Ultralytics environment against private source material."""
 
-import os, sys, hashlib
+import os, sys, hashlib, json
 from pathlib import Path
 from ultralytics import YOLO
 import cv2
@@ -23,7 +23,11 @@ if not onnx.exists():
 os.environ["MODEL_SHA256"] = hashlib.sha256(onnx.read_bytes()).hexdigest()
 net = Detector(onnx)
 errors = []
-images = sorted(root.glob("*.jpg"))
+manifest = json.loads((root / "sample.json").read_text())
+images = [root / Path(p).name for p, _ in manifest["pairs"] if p.startswith("test/")]
+assert len(images) == 25 and all(p.is_file() for p in images), (
+    "Place all 25 manifest test images beside best.pt"
+)
 for image in images:
     f = cv2.imread(str(image))
     original = pt.predict(
