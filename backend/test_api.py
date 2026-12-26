@@ -23,6 +23,25 @@ def test_playback(tmp_path):
             assert response.status_code == 200
             result = response.json()
             assert result["fps"] == 5
+            import json
+
+            streamed = client.post(
+                "/detect/video?stream=true",
+                files={"file": ("short.mp4", path.read_bytes())},
+            )
+            rows = [json.loads(line) for line in streamed.iter_lines()]
+            assert rows[-1] == {"done": True, "frames": 3}
+            assert [r["index"] for r in rows[:-1]] == [0, 1, 2]
+            assert [r["original"] for r in rows[:-1]] == result["original_frames"]
+            assert [r["annotated"] for r in rows[:-1]] == [
+                result["annotated"],
+                *result["following_frames"],
+            ]
+            invalid = client.post(
+                "/detect/video?stream=true", files={"file": ("bad.mp4", b"bad")}
+            )
+            assert "error" in invalid.json()
+            assert not app.state.lock.locked()
             assert result["frames"] == len(result["original_frames"]) == 3
             assert len(result["following_frames"]) == 2
             assert len(set(result["original_frames"])) == 3

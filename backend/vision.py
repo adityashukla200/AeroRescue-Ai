@@ -95,9 +95,8 @@ class Detector:
             found.append(dict(xyxy=xyxy.tolist(), confidence=float(raw[i, 4])))
         return found
 
-    def run(self, frames, threshold, video=False):
+    def scan(self, frames, threshold, video=False):
         tracker = ClipTracker() if video else None
-        boxes, previews, originals = [], [], []
         total = 0
         for n, frame in enumerate(frames):
             start = time.perf_counter()
@@ -105,21 +104,28 @@ class Detector:
             total += time.perf_counter() - start
             if tracker:
                 tracker.update(n, found)
-                originals.append(encode(frame, [], compact=True))
-            for box in found:
-                boxes.append(dict(frame=n, **box))
-            previews.append(encode(frame, found, compact=bool(n)))
-        if not previews:
+            yield dict(
+                index=n,
+                boxes=[dict(frame=n, **box) for box in found],
+                estimated_tracks=tracker.created if tracker else None,
+                elapsed_ms=round(total * 1000, 2),
+                original=encode(frame, [], compact=True) if video else None,
+                annotated=encode(frame, found, compact=bool(n)),
+            )
+
+    def run(self, frames, threshold, video=False):
+        rows = list(self.scan(frames, threshold, video))
+        if not rows:
             raise ValueError("No decodable frames")
         return dict(
-            boxes=boxes,
-            estimated_tracks=tracker.created if tracker else None,
-            frames=n + 1,
-            elapsed_ms=round(total * 1000, 2),
+            boxes=[b for row in rows for b in row["boxes"]],
+            estimated_tracks=rows[-1]["estimated_tracks"],
+            frames=len(rows),
+            elapsed_ms=rows[-1]["elapsed_ms"],
             threshold=threshold,
-            annotated=previews[0],
-            following_frames=previews[1:],
-            original_frames=originals,
+            annotated=rows[0]["annotated"],
+            following_frames=[r["annotated"] for r in rows[1:]],
+            original_frames=[r["original"] for r in rows if video],
         )
 
 
@@ -192,6 +198,7 @@ def clip(file, metadata):
                 or cap.get(cv2.CAP_PROP_FRAME_COUNT) > MAX_FRAMES
             ):
                 raise ValueError("Unsupported resolution or duration")
+            metadata["total_frames"] = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or None
             fps = cap.get(cv2.CAP_PROP_FPS)
             metadata["fps"] = fps if 0 < fps <= 240 else None
             for i in range(MAX_FRAMES + 1):

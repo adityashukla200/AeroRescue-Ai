@@ -15,7 +15,7 @@ import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, Depends, HTTPException, Query, UploadFile, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel, ConfigDict, Field
 from PIL import Image
@@ -153,9 +153,57 @@ async def image(file: UploadFile, threshold: float = Query(0.25, ge=0.05, le=0.9
     return await process(file, threshold)
 
 
+async def stream_frames(file, threshold):
+    metadata = {}
+    count = 0
+    lock = app.state.lock
+    if lock.locked():
+        yield json.dumps({"error": "Detector busy. Retry shortly."}) + "\n"
+        return
+    try:
+        async with lock, asyncio.timeout(180):
+            with closing(clip(file.file, metadata)) as frames:
+                rows = app.state.detector.scan(frames, threshold, video=True)
+                while True:
+                    row = await run_in_threadpool(next, rows, None)
+                    if row is None:
+                        break
+                    count += 1
+                    yield json.dumps({**metadata, **row}, allow_nan=False) + "\n"
+            if not count or (metadata.get("total_frames") or 0) > count:
+                raise ValueError("Incomplete video")
+            yield json.dumps({"done": True, "frames": count}) + "\n"
+    except TimeoutError:
+        yield json.dumps({"error": "Processing timed out. Try a shorter clip."}) + "\n"
+    except (ValueError, OSError, cv2.error, OverflowError):
+        yield (
+            json.dumps(
+                {
+                    "error": "Could not decode the full MP4. Use up to 120 frames at 1080p."
+                }
+            )
+            + "\n"
+        )
+
+
 @app.post("/detect/video", dependencies=[Depends(auth)])
-async def video(file: UploadFile, threshold: float = Query(0.25, ge=0.05, le=0.95)):
-    """MP4 up to 20 MiB, 120 frames. Zero-based frames. Track IDs estimate continuity within a clip only."""
+async def video(
+    file: UploadFile,
+    threshold: float = Query(0.25, ge=0.05, le=0.95),
+    stream: bool = False,
+):
+    """MP4 up to 20 MiB, 120 frames. stream=true emits one NDJSON record per frame and a final done or error record."""
+    if stream:
+        if not file.size or file.size > 20 * 1024**2:
+            raise HTTPException(413, "Empty file or file size exceeded")
+        return StreamingResponse(
+            stream_frames(file, threshold),
+            media_type="application/x-ndjson",
+            headers={
+                "X-Accel-Buffering": "no",
+                "Cache-Control": "no-store, no-transform",
+            },
+        )
     return await process(file, threshold, True)
 
 
