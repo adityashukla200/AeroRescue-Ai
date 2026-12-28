@@ -1,6 +1,6 @@
-# AeroRescue AI
+#ThermoFusionFormer
 
-AeroRescue AI is an AI-powered aerial search and rescue platform that leverages deep learning, drone imagery, and computer vision to detect humans in disaster-affected areas and assist emergency response teams.
+ThermoFusionFormer is an AI-powered aerial search and rescue platform that leverages deep learning, drone imagery, and computer vision to detect humans in disaster-affected areas and assist emergency response teams.
 
 **Academic prototype.** Every detection requires human review. A negative result cannot establish that an area is clear. Do not use this project for emergency dispatch or life-safety decisions.
 
